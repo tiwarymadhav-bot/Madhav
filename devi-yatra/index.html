@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Devi Darshan Yatra Tracker</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+:root{--bg:#fbf6ee;--card:#fff;--fg:#2a1a12;--mut:#7a6659;--acc:#b3261e;--gold:#c98a12;--ok:#2e7d4f;--line:#ead9c6}
+@media (prefers-color-scheme:dark){:root{--bg:#1b1210;--card:#271a17;--fg:#f5e9dc;--mut:#b9a493;--acc:#ff7a66;--gold:#f0b440;--ok:#6fcf97;--line:#3c2a25}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,"Noto Sans Devanagari",sans-serif}
+header{padding:14px 16px 8px}
+h1{margin:0;font-size:20px;color:var(--acc)}
+.sub{color:var(--mut);font-size:13px}
+#map{height:42vh;min-height:260px;border-block:1px solid var(--line)}
+.stats{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;padding:12px 16px}
+@media(min-width:640px){.stats{grid-template-columns:repeat(4,1fr)}}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.stat b{display:block;font-size:18px;font-variant-numeric:tabular-nums}
+.stat span{font-size:12px;color:var(--mut)}
+#msg{margin:0 16px 8px;padding:8px 10px;border-radius:8px;background:var(--card);border:1px dashed var(--gold);font-size:13px}
+.bar{display:flex;gap:8px;flex-wrap:wrap;padding:0 16px 10px}
+button,a.btn{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);padding:8px 12px;border-radius:8px;cursor:pointer;text-decoration:none}
+button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+ol{list-style:none;margin:0;padding:0 16px 30px;display:grid;gap:8px}
+li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;grid-template-columns:34px 1fr;gap:10px}
+li.next{border-color:var(--acc);box-shadow:0 0 0 2px color-mix(in srgb,var(--acc) 25%,transparent)}
+li.done{opacity:.6}
+.n{width:32px;height:32px;border-radius:50%;background:var(--gold);color:#fff;display:grid;place-items:center;font-weight:700}
+li.done .n{background:var(--ok)}
+li.next .n{background:var(--acc)}
+.name{font-weight:600}
+.meta{font-size:13px;color:var(--mut);font-variant-numeric:tabular-nums}
+.eta{font-size:13px;margin-top:2px}
+.eta b{color:var(--acc)}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.row button,.row a{padding:5px 10px;font-size:13px}
+.you{width:16px;height:16px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 3px rgba(26,115,232,.35)}
+.pin{background:var(--acc);color:#fff;border-radius:50%;width:26px;height:26px;display:grid;place-items:center;font-weight:700;border:2px solid #fff;font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🛕 देवी दर्शन यात्रा — Live Tracker</h1>
+  <div class="sub">Delhi → Chintpurni (पहले) → Jwala Ji → Baglamukhi → Kangra → Chamunda → Naina Devi → Delhi</div>
+</header>
+<div id="map"></div>
+<div class="stats">
+  <div class="stat"><b id="clock">--:--</b><span>अभी का समय</span></div>
+  <div class="stat"><b id="speed">--</b><span>Speed (km/h)</span></div>
+  <div class="stat"><b id="dnext">--</b><span id="dnextl">अगले मंदिर तक</span></div>
+  <div class="stat"><b id="enext">--</b><span>अगले मंदिर का ETA</span></div>
+</div>
+<div id="msg">Live location चालू करने के लिए नीचे “Start tracking” दबाएँ और location permission Allow करें।</div>
+<div class="bar">
+  <button class="pri" id="start">📍 Start tracking</button>
+  <button id="center">मुझे map पर दिखाओ</button>
+  <button id="reset">Reset ticks</button>
+</div>
+<ol id="list"></ol>
+
+<script>
+// km / min = पिछले stop से approx road distance और drive time; stay = दर्शन का समय (min)
+const STOPS=[
+ {name:"Shri Mata Chintpurni Ji Temple (Shaktipeeth)",dist:"Una",lat:31.80844,lng:76.10292,km:420,min:510,stay:75},
+ {name:"Shri Jwalamukhi Mata Temple (Jwala Ji Shaktipeeth)",dist:"Kangra",lat:31.87539,lng:76.32408,km:35,min:60,stay:60},
+ {name:"Mata Baglamukhi Temple, Bankhandi",dist:"Kangra",lat:31.96810,lng:76.20504,km:20,min:40,stay:45},
+ {name:"Shri Bajreshwari Devi Temple, Nagarkot Kangra (Shaktipeeth)",dist:"Kangra",lat:32.10189,lng:76.27003,km:25,min:45,stay:60},
+ {name:"Shri Chamunda Devi Temple, Padar",dist:"Kangra",lat:32.14866,lng:76.41893,km:25,min:45,stay:60},
+ {name:"Shri Mata Naina Devi Ji Temple (Shaktipeeth)",dist:"Bilaspur",lat:31.30613,lng:76.53668,km:160,min:300,stay:75},
+ {name:"Delhi (वापसी)",dist:"Delhi",lat:28.6139,lng:77.2090,km:349,min:450,stay:0}
+];
+const KEY="deviYatraDone";
+let done=[];try{done=JSON.parse(localStorage.getItem(KEY)||"[]")}catch(e){}
+let pos=null,me=null,acc=null,liveLine=null;
+
+const pts=[[28.6139,77.2090],...STOPS.map(s=>[s.lat,s.lng])];
+let M; // map layer: Leaflet मिले तो वही, नहीं तो साधारण SVG नक्शा
+if(window.L){
+  const map=L.map("map").setView([31.2,76.6],7);
+  L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",{maxZoom:18,attribution:"Tiles © Esri"}).addTo(map);
+  const routeLine=L.polyline(pts,{color:"#1a73e8",weight:5,opacity:.85}).addTo(map);
+  STOPS.forEach((s,i)=>L.marker([s.lat,s.lng],{icon:L.divIcon({className:"",html:`<div class="pin">${i+1}</div>`,iconSize:[26,26]})}).addTo(map).bindPopup(`<b>${i+1}. ${s.name}</b><br>${s.dist}`));
+  map.fitBounds(pts,{padding:[20,20]});
+  M={setMe(ll,r){if(!me){me=L.marker(ll,{icon:L.divIcon({className:"",html:'<div class="you"></div>',iconSize:[16,16]}),zIndexOffset:1000}).addTo(map);acc=L.circle(ll,{radius:r,color:"#1a73e8",weight:1,fillOpacity:.1}).addTo(map);map.setView(ll,10)}else{me.setLatLng(ll);acc.setLatLng(ll).setRadius(r)}},
+     setRoute(ll){routeLine.setLatLngs(ll)},
+     center(ll){map.setView(ll,12)}};
+}else{
+  const W=420,H=560,x0=75.5,x1=77.9,y0=28.3,y1=32.5;
+  const X=g=>((Math.min(x1,Math.max(x0,g))-x0)/(x1-x0)*W).toFixed(1),Y=t=>((y1-Math.min(y1,Math.max(y0,t)))/(y1-y0)*H).toFixed(1);
+  const lab=["",...STOPS.map((s,i)=>(i+1)+". "+s.name.replace(/ (Ji )?Temple.*/,"").replace(/^(Shri|Maa|Mata) /,""))];lab[0]="Delhi";
+  let h=`<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:100%;display:block;background:var(--card)"><polyline id="rt" points="${pts.map(p=>X(p[1])+","+Y(p[0])).join(" ")}" fill="none" stroke="var(--acc)" stroke-width="3"/><line id="lv" stroke="#1a73e8" stroke-width="2.5" visibility="hidden"/>`;
+  const side=[1,-1,1,-1,1,1,1,1];
+  pts.slice(0,7).forEach((p,i)=>{h+=`<circle cx="${X(p[1])}" cy="${Y(p[0])}" r="6" fill="var(--acc)" stroke="#fff" stroke-width="2"/><text x="${+X(p[1])+side[i]*10}" y="${+Y(p[0])+4}" font-size="12" fill="var(--fg)" text-anchor="${side[i]>0?"start":"end"}">${lab[i]}</text>`});
+  h+=`<circle id="mecirc" r="7" fill="#1a73e8" stroke="#fff" stroke-width="3" visibility="hidden"/></svg>`;
+  const el=document.getElementById("map");el.innerHTML=h;el.style.height="60vh";
+  M={setMe(ll){const c=document.getElementById("mecirc");c.setAttribute("cx",X(ll[1]));c.setAttribute("cy",Y(ll[0]));c.setAttribute("visibility","visible")},
+     setRoute(ll){document.getElementById("rt").setAttribute("points",ll.map(p=>X(p[1])+","+Y(p[0])).join(" "))},
+     center(){el.scrollIntoView({behavior:"smooth"})}};
+}
+
+const hav=(a,b,c,d)=>{const R=6371,r=Math.PI/180,x=Math.sin((c-a)*r/2)**2+Math.cos(a*r)*Math.cos(c*r)*Math.sin((d-b)*r/2)**2;return 2*R*Math.asin(Math.sqrt(x))};
+const fmtT=d=>d.toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})+(d.toDateString()!==new Date().toDateString()?" ("+d.toLocaleDateString("en-IN",{weekday:"short"})+")":"");
+const fmtD=m=>m<60?Math.round(m)+" min":Math.floor(m/60)+"h "+Math.round(m%60)+"m";
+const nextIdx=()=>{const i=STOPS.findIndex((_,k)=>!done.includes(k));return i};
+// असली सड़क का रास्ता (OSRM): अभी की जगह से बचे हुए stops तक; जो हिस्सा तय हो गया वह नहीं दिखता
+let gpsRouted=false,legs=null,legsFor="",lastFetch=0,lastAt=null,road=false;
+function fetchRoute(force){
+  const rem=STOPS.map((s,i)=>i).filter(i=>!done.includes(i));
+  if(!rem.length){M.setRoute([]);return}
+  const st=pos||{lat:28.6139,lng:77.2090},now=Date.now();
+  if(!force&&lastAt&&(now-lastFetch<45000||hav(st.lat,st.lng,lastAt.lat,lastAt.lng)<0.3))return;
+  lastFetch=now;lastAt=st;if(pos)gpsRouted=true;const key=rem.join(",");
+  const q=[[st.lng,st.lat],...rem.map(i=>[STOPS[i].lng,STOPS[i].lat])].map(c=>c.join(",")).join(";");
+  fetch("https://router.project-osrm.org/route/v1/driving/"+q+"?overview=full&geometries=geojson")
+   .then(r=>r.json()).then(j=>{const r=j.routes&&j.routes[0];if(!r)throw 0;
+     M.setRoute(r.geometry.coordinates.map(c=>[c[1],c[0]]));
+     legs={};r.legs.forEach((l,k)=>legs[rem[k]]={km:l.distance/1000,min:l.duration/60*1.2});legsFor=key;road=true;render()})
+   .catch(()=>{if(!road){M.setRoute([[st.lat,st.lng],...rem.map(i=>[STOPS[i].lat,STOPS[i].lng])])}});
+}
+function live(s){ // current position से stop तक: सड़क का data हो तो वही, नहीं तो अंदाज़ा
+  const i=STOPS.indexOf(s);
+  if(legs&&legs[i])return {air:hav(pos.lat,pos.lng,s.lat,s.lng),km:legs[i].km,min:legs[i].min};
+  const air=hav(pos.lat,pos.lng,s.lat,s.lng),km=air*1.3,spd=km>120?55:35;
+  return {air,km,min:km/spd*60};
+}
+function render(){
+  const ni=nextIdx(),ol=document.getElementById("list");ol.innerHTML="";
+  let t=pos&&ni>=0?Date.now():null;
+  STOPS.forEach((s,i)=>{
+    const li=document.createElement("li");
+    const isDone=done.includes(i),isNext=i===ni;
+    li.className=isDone?"done":isNext?"next":"";
+    let eta="";
+    if(!isDone&&t!==null){
+      if(isNext){const l=live(s);t+=l.min*6e4;eta=`<div class="eta">यहाँ से ~${Math.round(l.km)} km · ${fmtD(l.min)} · पहुँचेंगे <b>${fmtT(new Date(t))}</b>${l.air<1?" · ✅ आप पहुँच गए!":""}</div>`}
+      else{t+=(legs&&legs[i]?legs[i].min:s.min)*6e4;eta=`<div class="eta">अनुमानित पहुँच <b>${fmtT(new Date(t))}</b></div>`}
+      t+=s.stay*6e4;
+    }
+    li.innerHTML=`<div class="n">${isDone?"✓":i+1}</div><div>
+      <div class="name">${s.name}</div>
+      <div class="meta">${s.dist} · ${s.lat}, ${s.lng}<br>पिछले stop से ~${s.km} km · ~${fmtD(s.min)}${s.stay?` · दर्शन ~${s.stay} min`:""}</div>
+      ${eta}
+      <div class="row"><a class="btn" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}&travelmode=driving">🧭 Navigate</a>
+      <button data-i="${i}">${isDone?"Undo":"✓ दर्शन हो गए"}</button></div></div>`;
+    ol.appendChild(li);
+  });
+  ol.querySelectorAll("button[data-i]").forEach(b=>b.onclick=()=>{const i=+b.dataset.i;done=done.includes(i)?done.filter(x=>x!==i):[...done,i];try{localStorage.setItem(KEY,JSON.stringify(done))}catch(e){}legs=null;render();fetchRoute(true)});
+  const dn=document.getElementById("dnext"),en=document.getElementById("enext");
+  if(ni<0){dn.textContent="🙏";en.textContent="यात्रा पूर्ण";}
+  else{document.getElementById("dnextl").textContent=STOPS[ni].name.split(" Temple")[0]+" तक";
+    if(pos){const l=live(STOPS[ni]);dn.textContent="~"+Math.round(l.km)+" km";en.textContent=fmtT(new Date(Date.now()+l.min*6e4));
+}
+    else{dn.textContent="--";en.textContent="--"}}
+}
+function onPos(p){
+  pos={lat:p.coords.latitude,lng:p.coords.longitude};
+  const ll=[pos.lat,pos.lng];
+  M.setMe(ll,p.coords.accuracy);
+  document.getElementById("speed").textContent=p.coords.speed!=null?Math.round(p.coords.speed*3.6):"--";
+  document.getElementById("msg").textContent="Live location चालू है · अपडेट "+fmtT(new Date())+" · accuracy ±"+Math.round(p.coords.accuracy)+" m";
+  render();fetchRoute(!gpsRouted);
+}
+function onErr(e){document.getElementById("msg").textContent="Location नहीं मिली ("+e.message+"). Phone की Location ON करें और browser को permission दें। तब तक हर मंदिर का “Navigate” button Google Maps में रास्ता खोल देगा।"}
+document.getElementById("start").onclick=()=>{
+  if(!navigator.geolocation)return onErr({message:"browser support नहीं"});
+  navigator.geolocation.watchPosition(onPos,onErr,{enableHighAccuracy:true,maximumAge:10000,timeout:30000});
+  if(navigator.wakeLock)navigator.wakeLock.request("screen").catch(()=>{});
+  document.getElementById("msg").textContent="Location ढूँढ रहे हैं…";
+};
+document.getElementById("center").onclick=()=>{if(pos)M.center([pos.lat,pos.lng])};
+document.getElementById("reset").onclick=()=>{done=[];try{localStorage.removeItem(KEY)}catch(e){}legs=null;render();fetchRoute(true)};
+setInterval(()=>{document.getElementById("clock").textContent=new Date().toLocaleTimeString("en-IN",{hour:"2-digit",minute:"2-digit"})},1000);
+setInterval(render,30000);
+render();fetchRoute(true);
+</script>
+</body>
+</html>
